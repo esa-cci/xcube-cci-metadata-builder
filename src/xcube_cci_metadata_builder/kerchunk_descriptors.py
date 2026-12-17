@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Iterator
 
 import fsspec
 import xarray as xr
-
 from xcube.core.store.descriptor import new_data_descriptor
 
 from .descriptors import (
@@ -21,6 +22,24 @@ from .descriptors import (
 from .jsonio import read_json
 
 LOG = logging.getLogger(__name__)
+_TIME_ATTR_NAMES = (
+    "time_coverage_start",
+    "time_start",
+    "start_time",
+    "start_date",
+    "time_coverage_end",
+    "time_stop",
+    "time_end",
+    "stop_time",
+    "end_time",
+    "stop_date",
+    "end_date",
+)
+_COMPACT_DATETIME_PATTERN = re.compile(
+    r"^(\d{8})T(\d{2})(\d{2})(\d{1,2})Z$",
+    re.IGNORECASE,
+)
+_COMPACT_DATE_PATTERN = re.compile(r"^\d{8}$")
 
 
 @dataclass(frozen=True)
@@ -107,9 +126,43 @@ def describe_kerchunk_reference(*, data_id: str, reference_path: str):
     ref_mapping = fsspec.get_mapper("reference://", fo=reference_path)
     dataset = xr.open_zarr(ref_mapping, consolidated=False)
     try:
-        return new_data_descriptor(data_id, dataset)
+        return new_data_descriptor(data_id, normalize_kerchunk_time_attrs(dataset))
     finally:
         dataset.close()
+
+
+def normalize_kerchunk_time_attrs(dataset: xr.Dataset) -> xr.Dataset:
+    """Return *dataset* with compact global time attributes in ISO format."""
+
+    normalized_attrs = {}
+    for name in _TIME_ATTR_NAMES:
+        value = dataset.attrs.get(name)
+        if not isinstance(value, str):
+            continue
+        normalized = _normalize_compact_time(value)
+        if normalized != value:
+            normalized_attrs[name] = normalized
+    return dataset.assign_attrs(normalized_attrs) if normalized_attrs else dataset
+
+
+def _normalize_compact_time(value: str) -> str:
+    if _COMPACT_DATE_PATTERN.fullmatch(value):
+        try:
+            return datetime.strptime(value, "%Y%m%d").date().isoformat()
+        except ValueError:
+            return value
+    match = _COMPACT_DATETIME_PATTERN.fullmatch(value)
+    if not match:
+        return value
+    date, hour, minute, second = match.groups()
+    try:
+        timestamp = datetime.strptime(
+            f"{date}{hour}{minute}{second.zfill(2)}",
+            "%Y%m%d%H%M%S",
+        )
+    except ValueError:
+        return value
+    return timestamp.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _matching_references(

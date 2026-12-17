@@ -4,11 +4,14 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import xarray as xr
+
 from xcube_cci_metadata_builder.descriptors import safe_descriptor_file_name
 from xcube_cci_metadata_builder.jsonio import write_json
 from xcube_cci_metadata_builder.kerchunk_descriptors import (
     build_kerchunk_descriptors,
     describe_kerchunk_reference,
+    normalize_kerchunk_time_attrs,
 )
 
 
@@ -25,6 +28,44 @@ class _Descriptor:
 
 
 class KerchunkDescriptorsTest(TestCase):
+    def test_normalize_kerchunk_time_attrs_converts_compact_values(self):
+        dataset = xr.Dataset(
+            attrs={
+                "time_coverage_start": "19950601T00000Z",
+                "time_coverage_end": "20030430T235959Z",
+                "title": "unchanged",
+            }
+        )
+
+        normalized = normalize_kerchunk_time_attrs(dataset)
+
+        self.assertEqual(
+            "1995-06-01T00:00:00Z",
+            normalized.attrs["time_coverage_start"],
+        )
+        self.assertEqual(
+            "2003-04-30T23:59:59Z",
+            normalized.attrs["time_coverage_end"],
+        )
+        self.assertEqual("unchanged", normalized.attrs["title"])
+        self.assertEqual(
+            "19950601T00000Z",
+            dataset.attrs["time_coverage_start"],
+        )
+
+    def test_normalize_kerchunk_time_attrs_converts_compact_dates(self):
+        dataset = xr.Dataset(
+            attrs={
+                "time_coverage_start": "20000101",
+                "time_coverage_end": "20121231",
+            }
+        )
+
+        normalized = normalize_kerchunk_time_attrs(dataset)
+
+        self.assertEqual("2000-01-01", normalized.attrs["time_coverage_start"])
+        self.assertEqual("2012-12-31", normalized.attrs["time_coverage_end"])
+
     def test_describe_kerchunk_reference_opens_reference_mapping(self):
         dataset = Mock()
         mapper = Mock()
