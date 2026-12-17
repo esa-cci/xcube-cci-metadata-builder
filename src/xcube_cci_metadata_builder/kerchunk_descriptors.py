@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import logging
 import re
 from collections.abc import Iterable, Iterator
@@ -123,7 +124,9 @@ def build_kerchunk_descriptors(
 def describe_kerchunk_reference(*, data_id: str, reference_path: str):
     """Open a Kerchunk reference and return an xcube data descriptor."""
 
-    ref_mapping = fsspec.get_mapper("reference://", fo=reference_path)
+    with fsspec.open(reference_path, mode="rt") as reference_file:
+        reference = json.load(reference_file)
+    ref_mapping = fsspec.get_mapper("reference://", fo=reference)
     dataset = xr.open_zarr(ref_mapping, consolidated=False)
     try:
         return new_data_descriptor(data_id, normalize_kerchunk_time_attrs(dataset))

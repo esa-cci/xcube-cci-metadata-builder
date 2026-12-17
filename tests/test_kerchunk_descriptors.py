@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 import xarray as xr
 
@@ -69,7 +69,11 @@ class KerchunkDescriptorsTest(TestCase):
     def test_describe_kerchunk_reference_opens_reference_mapping(self):
         dataset = Mock()
         mapper = Mock()
+        reference = {"version": 1, "refs": {}}
         with patch(
+            "xcube_cci_metadata_builder.kerchunk_descriptors.fsspec.open",
+            mock_open(read_data=json.dumps(reference)),
+        ) as open_reference, patch(
             "xcube_cci_metadata_builder.kerchunk_descriptors.fsspec.get_mapper",
             return_value=mapper,
         ) as get_mapper, patch(
@@ -85,9 +89,13 @@ class KerchunkDescriptorsTest(TestCase):
             )
 
         self.assertEqual("descriptor", descriptor)
+        open_reference.assert_called_once_with(
+            "https://example.com/kc-1.json",
+            mode="rt",
+        )
         get_mapper.assert_called_once_with(
             "reference://",
-            fo="https://example.com/kc-1.json",
+            fo=reference,
         )
         open_zarr.assert_called_once_with(mapper, consolidated=False)
         new_descriptor.assert_called_once_with("kc-1", dataset)
