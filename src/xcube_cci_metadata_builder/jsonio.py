@@ -17,6 +17,6 @@ def write_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(f".{path.name}.tmp")
     with tmp_path.open("w", encoding="utf-8") as fp:
-        json.dump(value, fp, indent=2, sort_keys=True)
+        json.dump(value, fp, indent=4, sort_keys=True)
         fp.write("\n")
     os.replace(tmp_path, path)
