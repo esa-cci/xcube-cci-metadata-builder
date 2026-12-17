@@ -5,6 +5,7 @@ from unittest import TestCase
 
 from xcube_cci_metadata_builder.descriptors import safe_descriptor_file_name
 from xcube_cci_metadata_builder.registry_build import (
+    add_ceda_collection_ids,
     add_kerchunk_to_registry,
     add_supersession_links,
     build_esa_cci_registry,
@@ -38,7 +39,10 @@ class RegistryBuildTest(TestCase):
                     "title": "Descriptor title",
                     "ecv": "AEROSOL",
                     "product_version": "1.7",
-                    "catalog_url": "https://catalogue.ceda.ac.uk/uuid/test-uuid",
+                    "catalog_url": (
+                        "https://catalogue.ceda.ac.uk/uuid/"
+                        "004fd44ff5124174ad3c03dd2c67d548"
+                    ),
                 },
             }
             descriptor_path = (
@@ -87,8 +91,15 @@ class RegistryBuildTest(TestCase):
                 ["2001-01-01", "2020-12-31"], entry["time_range"]
             )
             self.assertEqual(
-                "https://catalogue.ceda.ac.uk/uuid/test-uuid",
+                (
+                    "https://catalogue.ceda.ac.uk/uuid/"
+                    "004fd44ff5124174ad3c03dd2c67d548"
+                ),
                 entry["catalog_url"],
+            )
+            self.assertEqual(
+                "004fd44ff5124174ad3c03dd2c67d548",
+                entry["ceda_collection_id"],
             )
             representation = entry["representations"][0]
             self.assertEqual("esa-cci", representation["store_id"])
@@ -114,7 +125,7 @@ class RegistryBuildTest(TestCase):
                     "data_type": "dataset",
                     "attrs": {
                         "product_version": "1.0",
-                        "uuid": "test-uuid",
+                        "uuid": "004fd44ff5124174ad3c03dd2c67d548",
                     },
                 },
             )
@@ -127,8 +138,15 @@ class RegistryBuildTest(TestCase):
             self.assertIn("generated_at", registry)
             self.assertEqual(data_id, registry["datasets"][0]["canonical_id"])
             self.assertEqual(
-                "https://catalogue.ceda.ac.uk/uuid/test-uuid",
+                (
+                    "https://catalogue.ceda.ac.uk/uuid/"
+                    "004fd44ff5124174ad3c03dd2c67d548"
+                ),
                 registry["datasets"][0]["catalog_url"],
+            )
+            self.assertEqual(
+                "004fd44ff5124174ad3c03dd2c67d548",
+                registry["datasets"][0]["ceda_collection_id"],
             )
 
     def test_build_registry_allows_missing_catalog_url(self):
@@ -172,6 +190,40 @@ class RegistryBuildTest(TestCase):
                 "https://example.com/catalog",
                 registry["datasets"][0]["catalog_url"],
             )
+            self.assertNotIn("ceda_collection_id", registry["datasets"][0])
+
+    def test_build_registry_gets_ceda_collection_id_from_catalog_url_lookup(self):
+        with TemporaryDirectory() as tmp_dir:
+            registry_dir = Path(tmp_dir)
+            data_id = "esacci.TEST.mon.L3.PRODUCT.sensor.platform.MERGED.1-0.r1"
+            _write_json(
+                registry_dir
+                / "descriptors"
+                / "esa-cci"
+                / safe_descriptor_file_name(data_id),
+                {"data_id": data_id, "data_type": "dataset"},
+            )
+            lookup_path = registry_dir / "catalog_urls.json"
+            _write_json(
+                lookup_path,
+                {
+                    data_id: (
+                        "https://catalogue.ceda.ac.uk/uuid/"
+                        "7db4459605da4665b6ab9a7102fb4875/"
+                    )
+                },
+            )
+
+            build_esa_cci_registry(
+                registry_dir=registry_dir,
+                catalog_urls_path=lookup_path,
+            )
+
+            registry = json.loads((registry_dir / "registry.json").read_text())
+            self.assertEqual(
+                "7db4459605da4665b6ab9a7102fb4875",
+                registry["datasets"][0]["ceda_collection_id"],
+            )
 
     def test_read_catalog_urls_ignores_empty_values(self):
         with TemporaryDirectory() as tmp_dir:
@@ -181,6 +233,24 @@ class RegistryBuildTest(TestCase):
             urls = read_catalog_urls(path)
 
             self.assertEqual({"filled": "https://example.com"}, urls)
+
+    def test_add_ceda_collection_ids_enriches_existing_entry(self):
+        entries = [
+            {
+                "canonical_id": "id",
+                "catalog_url": (
+                    "https://catalogue.ceda.ac.uk/uuid/"
+                    "004fd44ff5124174ad3c03dd2c67d548"
+                ),
+            }
+        ]
+
+        add_ceda_collection_ids(entries)
+
+        self.assertEqual(
+            "004fd44ff5124174ad3c03dd2c67d548",
+            entries[0]["ceda_collection_id"],
+        )
 
     def test_add_kerchunk_to_registry_uses_only_existing_descriptors(self):
         with TemporaryDirectory() as tmp_dir:

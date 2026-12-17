@@ -24,6 +24,11 @@ LOG = logging.getLogger(__name__)
 _VERSION_PREFIX_PATTERN = re.compile(r"^(?:ch\d*_v|ch|fv|v)", re.IGNORECASE)
 _VERSION_TOKEN_PATTERN = re.compile(r"\d+|[a-z]+", re.IGNORECASE)
 _CEDA_CATALOGUE_UUID_URL = "https://catalogue.ceda.ac.uk/uuid/{uuid}"
+_CEDA_COLLECTION_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$", re.IGNORECASE)
+_CEDA_CATALOGUE_URL_PATTERN = re.compile(
+    r"^https?://catalogue\.ceda\.ac\.uk/uuid/([0-9a-f]{32})/?$",
+    re.IGNORECASE,
+)
 _DEFAULT_CATALOG_URLS_PATH = Path(__file__).parent / "data" / "catalog_urls.json"
 
 
@@ -324,9 +329,11 @@ def build_esa_cci_registry_entries(
         version = normalize_version(_version_from_data_id(data_id))
         if version:
             entry["version"] = version
-        catalog_url = _catalog_url(descriptor) or (catalog_urls or {}).get(data_id)
-        if catalog_url:
-            entry["catalog_url"] = catalog_url
+        _set_catalog_metadata(
+            entry,
+            descriptor,
+            fallback_url=(catalog_urls or {}).get(data_id),
+        )
         _set_coverage(entry, descriptor)
         entries.append(entry)
     return add_supersession_links(entries)
@@ -346,6 +353,17 @@ def read_catalog_urls(path: Path | str | None = None) -> dict[str, str]:
         for data_id, catalog_url in values.items()
         if catalog_url
     }
+
+
+def add_ceda_collection_ids(entries: list[dict[str, Any]]) -> None:
+    """Add missing CEDA collection IDs derived from catalogue URLs."""
+
+    for entry in entries:
+        if "ceda_collection_id" in entry:
+            continue
+        ceda_collection_id = _ceda_collection_id({}, entry.get("catalog_url"))
+        if ceda_collection_id:
+            entry["ceda_collection_id"] = ceda_collection_id
 
 
 def add_supersession_links(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -516,6 +534,35 @@ def _catalog_url(descriptor: dict[str, Any]) -> str | None:
     return None
 
 
+def _set_catalog_metadata(
+    entry: dict[str, Any],
+    descriptor: dict[str, Any],
+    *,
+    fallback_url: str | None = None,
+) -> None:
+    catalog_url = _catalog_url(descriptor) or fallback_url
+    if catalog_url:
+        entry["catalog_url"] = catalog_url
+    ceda_collection_id = _ceda_collection_id(descriptor, catalog_url)
+    if ceda_collection_id:
+        entry["ceda_collection_id"] = ceda_collection_id
+
+
+def _ceda_collection_id(
+    descriptor: dict[str, Any],
+    catalog_url: str | None,
+) -> str | None:
+    attrs = descriptor.get("attrs") or {}
+    uuid = str(attrs.get("uuid") or "")
+    if _CEDA_COLLECTION_ID_PATTERN.fullmatch(uuid):
+        return uuid.lower()
+    if catalog_url:
+        match = _CEDA_CATALOGUE_URL_PATTERN.fullmatch(catalog_url)
+        if match:
+            return match.group(1).lower()
+    return None
+
+
 def _read_kerchunk_references(references_path: Path | str) -> list[dict[str, Any]]:
     payload = read_json(Path(references_path))
     references = payload.get("references")
@@ -545,9 +592,7 @@ def _new_registry_entry(
     version = normalize_version(_version_from_data_id(canonical_id))
     if version:
         entry["version"] = version
-    catalog_url = _catalog_url(descriptor)
-    if catalog_url:
-        entry["catalog_url"] = catalog_url
+    _set_catalog_metadata(entry, descriptor)
     _set_coverage(entry, descriptor)
     return entry
 

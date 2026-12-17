@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-import shutil
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .build_info import build_info
 from .jsonio import read_json, write_json
 from .registry_build import (
+    add_ceda_collection_ids,
     add_kerchunk_to_registry,
     add_zarr_to_registry,
     build_esa_cci_registry,
@@ -113,6 +114,7 @@ def _render_registry_in_place(
             f"Zarr integration failed for {zarr_summary.errors} mapping(s)"
         )
     registry = read_json(registry_summary.output_path)
+    add_ceda_collection_ids(registry["datasets"])
     registry["generated_at"] = generated_at
     write_json(registry_summary.output_path, registry)
     oversized_descriptors = _omit_oversized_descriptors(
